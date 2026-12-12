@@ -15,6 +15,25 @@ import logging
 import torch
 
 
+def hook_args(args, kwargs):
+    """Align the positional arguments TTK builds from the installed FlashMla schema."""
+    dtypes = kwargs.get("tensor_dtypes")
+    if len(args) == 17:  # 8 tensors and 9 attributes before sinks and BAND.
+        if not isinstance(dtypes, (list, tuple)) or len(dtypes) != 8:
+            raise ValueError(
+                "This FlashMla package needs 8 tensor slots. Generate --suite smoke_legacy."
+            )
+        if kwargs.pop("sinks", None) is not None:
+            raise ValueError("This FlashMla package does not support sinks")
+        if kwargs.pop("win_left", -1) != -1 or kwargs.pop("win_right", -1) != -1:
+            raise ValueError("This FlashMla package does not support window arguments")
+        # Insert sinks before attn_mask and the two windows after mask_mode.
+        return (*args[:6], None, *args[6:11], -1, -1, *args[11:])
+    if len(args) == 20 and isinstance(dtypes, (list, tuple)) and len(dtypes) != 9:
+        raise ValueError("This FlashMla package needs 9 tensor slots including sinks")
+    return args
+
+
 def customize_inputs(
     q,
     k_cache,

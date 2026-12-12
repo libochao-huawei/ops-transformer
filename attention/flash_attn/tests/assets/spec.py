@@ -36,19 +36,15 @@ class FlashAttnSpec:
     def golden(*args, **kwargs):
         return _load("golden").cpu_flash_attn(*args, **kwargs)
 
-    @staticmethod
-    def customize_inputs(*args, **kwargs):
-        return _load("inputs").customize_inputs(*args, **kwargs)
-
-    third_party = {"torch": _load("cross_check").FlashAttnThirdParty}
+    customize_inputs = staticmethod(_load("inputs").customize_inputs)
+    npu_preprocess = staticmethod(_load("inputs").npu_preprocess)
+    third_party = {"torch": _load("third_party").FlashAttnThirdParty}
     # Keep L2 for explicit --compare cross_check.
     tolerance = {
         dtype: {"standard": "close", "level": "L2"}
         for dtype in ("float16", "bfloat16", "float32")
     }
-    pre_compare = staticmethod(_load("cross_check").pre_compare)
-    torch_graph = _load("graph").FlashAttnAclGraph
-    npu_preprocess = staticmethod(_load("npu_preprocess").run)
+    pre_compare = staticmethod(_load("third_party").pre_compare)
 
 
 __spec__ = {

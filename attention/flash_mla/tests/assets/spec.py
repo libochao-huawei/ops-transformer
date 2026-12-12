@@ -30,14 +30,17 @@ def _load(stem):
     return importlib.import_module(f"{_PACKAGE}.{stem}")
 
 
+_hook_args = _load("inputs").hook_args
+
+
 class FlashMlaSpec:
     @staticmethod
     def golden(*args, **kwargs):
-        return _load("golden").cpu_flash_mla(*args, **kwargs)
+        return _load("golden").cpu_flash_mla(*_hook_args(args, kwargs), **kwargs)
 
     @staticmethod
     def customize_inputs(*args, **kwargs):
-        return _load("inputs").customize_inputs(*args, **kwargs)
+        return _load("inputs").customize_inputs(*_hook_args(args, kwargs), **kwargs)
 
     tolerance = {
         dtype: {"standard": "close"} for dtype in ("float16", "bfloat16", "float32")
@@ -52,7 +55,10 @@ class FlashMlaSpec:
     pre_compare = staticmethod(_load("cross_check").pre_compare)
 
     torch_graph = _load("graph").FlashMlaAclGraph
-    npu_preprocess = staticmethod(_load("npu_preprocess").run)
+
+    @staticmethod
+    def npu_preprocess(*args, **kwargs):
+        return _load("npu_preprocess").run(*_hook_args(args, kwargs), **kwargs)
 
 
 __spec__ = {

@@ -13,9 +13,6 @@
 import torch
 
 
-METADATA_SLOT_INDEX = 8
-
-
 def build_metadata(
     q,
     k_cache,
@@ -41,6 +38,9 @@ def build_metadata(
         raise ValueError(f"unsupported layout_q: {layout_q}")
     if layout_kv not in ("PA_BBND", "PA_BNBD", "PA_NZ"):
         raise ValueError(f"unsupported layout_kv: {layout_kv}")
+    windows = {}
+    if win_left != -1 or win_right != -1:
+        windows = dict(win_left=int(win_left), win_right=int(win_right))
     return torch.ops.cann_ops_transformer.flash_mla_metadata(
         cache_seqlens,
         int(q.shape[1 if layout_q in ("TND", "BNSD") else 2]),
@@ -52,16 +52,15 @@ def build_metadata(
         head_dim_qk=int(q.shape[-1]),
         head_dim_v=int(head_dim_v),
         mask_mode=int(mask_mode),
-        win_left=int(win_left),
-        win_right=int(win_right),
         layout_q=layout_q,
+        **windows,
     ).to(device=q.device)
 
 
 def metadata_slot_declared(tensor_dtypes):
-    if not isinstance(tensor_dtypes, (tuple, list)) or len(tensor_dtypes) != 9:
-        raise ValueError("tensor_dtypes must declare all 9 FlashMla input slots")
-    return tensor_dtypes[METADATA_SLOT_INDEX] is not None
+    if not isinstance(tensor_dtypes, (tuple, list)) or len(tensor_dtypes) not in (8, 9):
+        raise ValueError("tensor_dtypes must declare 8 or 9 FlashMla input slots")
+    return tensor_dtypes[-1] is not None
 
 
 def run(

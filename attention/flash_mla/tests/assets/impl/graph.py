@@ -34,8 +34,6 @@ class FlashMlaAclGraph(torch.nn.Module):
             head_dim_v=head_dim_v,
             softmax_scale=softmax_scale,
             mask_mode=mask_mode,
-            win_left=win_left,
-            win_right=win_right,
             max_seqlen_q=max_seqlen_q,
             max_seqlen_kv=max_seqlen_kv,
             layout_q=layout_q,
@@ -43,6 +41,9 @@ class FlashMlaAclGraph(torch.nn.Module):
             layout_out=layout_out,
             return_softmax_lse=return_softmax_lse,
         )
+
+        if win_left != -1 or win_right != -1:
+            self.attrs.update(win_left=win_left, win_right=win_right)
 
     def forward(
         self,
@@ -62,9 +63,10 @@ class FlashMlaAclGraph(torch.nn.Module):
             cache_seqlens=cache_seqlens,
             cu_seqlens_q=cu_seqlens_q,
             seqused_q=seqused_q,
-            sinks=sinks,
             attn_mask=attn_mask,
         )
+        if sinks is not None:
+            tensors["sinks"] = sinks
         if metadata is None or metadata.numel() == 0:
             raise ValueError("MLA graph requires metadata prepared by npu_preprocess")
         return torch.ops.cann_ops_transformer.flash_mla(

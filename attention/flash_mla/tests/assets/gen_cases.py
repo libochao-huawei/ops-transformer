@@ -341,7 +341,9 @@ def coverage_cases():
     return rows
 
 
-def cases():
+def cases(*, legacy=False):
+    # TTK binds CSV tensor slots before hooks run. Pre-BAND operators lack sinks.
+    sinks_slot = () if legacy else (None,)
     for dtype, layout_kv, mask, return_lse in itertools.product(
         ("float16", "bfloat16"),
         ("PA_BBND", "PA_NZ"),
@@ -360,7 +362,7 @@ def cases():
             (2,),
             (3,) if layout_q == "TND" else None,
             (2,),
-            None,
+            *sinks_slot,
             (2048, 2048) if mask == 3 else None,
             (-1,),  # Materialized by npu_preprocess; CPU golden receives None.
         )
@@ -371,7 +373,7 @@ def cases():
             "int32",
             "int32" if layout_q == "TND" else None,
             "int32",
-            None,
+            *sinks_slot,
             "int8" if mask == 3 else None,
             "int32",
         )
@@ -441,7 +443,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-o", "--output", type=Path, default=None)
     parser.add_argument(
-        "--suite", choices=("smoke", "coverage", "metadata"), default="coverage"
+        "--suite",
+        choices=("smoke", "smoke_legacy", "coverage", "metadata"),
+        default="coverage",
+        help="Use smoke_legacy for the 8-tensor FlashMla schema without sinks or windows.",
     )
     args = parser.parse_args()
     default_name = (
@@ -466,7 +471,7 @@ def main():
             if args.suite == "metadata"
             else coverage_cases()
             if args.suite == "coverage"
-            else cases()
+            else cases(legacy=args.suite == "smoke_legacy")
         )
 
 
