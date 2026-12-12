@@ -118,6 +118,9 @@ def build_flash_attn_params(
             msk = _resolve_max_seqlen(p.get("max_seqlen_kv"), skv, cu_kv, s_kv)
 
     # === metadata kwargs ===
+    # 用例 schema 使用 DV；metadata API 使用 head_dim_v。优先显式 head_dim_v，
+    # 否则由 DV 映射，避免 D=192/DV=128 时传 -1 被 metadata checker 当成 192x192。
+    head_dim_v = p.get("head_dim_v", p.get("DV"))
     meta_kwargs = dict(
         cu_seqlens_q=cu_q_arg,
         cu_seqlens_kv=cu_kv_arg,
@@ -126,7 +129,7 @@ def build_flash_attn_params(
         num_heads_q=nqh,
         num_heads_kv=nkh,
         head_dim=hd,
-        head_dim_v=p.get("head_dim_v"),
+        head_dim_v=head_dim_v,
         batch_size=bs,
         max_seqlen_q=msq,
         max_seqlen_kv=msk,

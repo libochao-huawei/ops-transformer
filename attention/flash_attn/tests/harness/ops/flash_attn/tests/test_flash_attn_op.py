@@ -555,6 +555,127 @@ def test_legalize_allows_tnd_without_s1_s2():
     assert pkg.legalize(params) is None
 
 
+def test_legalize_rejects_tnd_batch_mismatch():
+    """TND 的 B 必须是真实 batch，即 len(cu_seqlens)-1。"""
+    from harness.ops.flash_attn.package import FlashAttnPackage
+
+    pkg = FlashAttnPackage()
+    params = {
+        "layout_q": "TND",
+        "layout_kv": "TND",
+        "layout_out": "TND",
+        "B": 2,
+        "N1": 2,
+        "N2": 2,
+        "S1": 8192,
+        "S2": 8192,
+        "D": 128,
+        "mask_mode": 3,
+        "cu_seqlens_q": [0, 8192],
+        "cu_seqlens_kv": [0, 8192],
+        "seqused_q": [8192],
+        "seqused_kv": [8192],
+    }
+    reason = pkg.legalize(params)
+    assert reason and "B must equal" in reason
+    params["B"] = 1
+    assert pkg.legalize(params) is None
+
+
+def test_tnd_batch_survives_case_load_flow():
+    """真实加载流程（Case.from_dict -> normalize）必须保留用例的显式 B。"""
+    from harness.case import Case
+    from harness.ops.flash_attn.package import FlashAttnPackage
+
+    case = Case.from_dict(
+        {
+            "op": "flash_attn",
+            "params": {
+                "layout_q": "TND",
+                "layout_kv": "TND",
+                "layout_out": "TND",
+                "B": 2,
+                "N1": 2,
+                "N2": 2,
+                "S1": 1024,
+                "S2": 1024,
+                "D": 64,
+                "mask_mode": 3,
+                "cu_seqlens_q": [0, 1024, 2048],
+                "cu_seqlens_kv": [0, 1024, 2048],
+            },
+        }
+    )
+    assert case.params["B"] == 2
+    assert FlashAttnPackage().legalize(case.params) is None
+
+
+def test_tnd_batch_derived_from_cu_when_missing():
+    """B 缺省时按 cu_seqlens_q 段数推导，而不是固定 1。"""
+    from harness.case import Case
+    from harness.ops.flash_attn.package import FlashAttnPackage
+
+    case = Case.from_dict(
+        {
+            "op": "flash_attn",
+            "params": {
+                "layout_q": "TND",
+                "N1": 2,
+                "N2": 2,
+                "S1": None,
+                "S2": None,
+                "D": 128,
+                "max_seqlen_q": 5852,
+                "max_seqlen_kv": 6472,
+                "cu_seqlens_q": [0, 5852, 6472],
+            },
+        }
+    )
+    assert case.params["B"] == 2
+    assert FlashAttnPackage().legalize(case.params) is None
+
+
+def test_case_file_tnd_cases_pass_legalize():
+    """用例文件走真实加载流程后，TND 用例不应被判非法（防 B 归一化回退）。"""
+    from harness.case import load_cases_file
+
+    cases = load_cases_file(HARNESS_ROOT / "pytests" / "cases" / "functional_stc.json")
+    tnd = [case for case in cases if case.params.get("layout_q") == "TND"]
+    assert tnd
+    for case in tnd:
+        reason = PACKAGE.legalize(case.params)
+        assert reason is None, (case.id, reason)
+
+
+def test_legalize_rejects_tnd_non_integer_seqlen():
+    """cu_seqlens/seqused 逐项要求整数，小数或 null 返回带下标的用例错误。"""
+    from harness.ops.flash_attn.package import FlashAttnPackage
+
+    pkg = FlashAttnPackage()
+    base = {
+        "layout_q": "TND",
+        "layout_kv": "TND",
+        "layout_out": "TND",
+        "B": 2,
+        "N1": 2,
+        "N2": 2,
+        "S1": 8,
+        "S2": 8,
+        "D": 128,
+        "mask_mode": 0,
+        "cu_seqlens_q": [0, 8, 16],
+        "cu_seqlens_kv": [0, 8, 16],
+    }
+    reason = pkg.legalize(dict(base, cu_seqlens_q=[0, 3.5, 16]))
+    assert reason and "q.cu_seqlens[1]" in reason
+
+    reason = pkg.legalize(dict(base, cu_seqlens_kv=[0, None, 16]))
+    assert reason and "kv.cu_seqlens[1]" in reason
+
+    reason = pkg.legalize(dict(base, seqused_q=[8.5, 8]))
+    assert reason and "q.seqused[0]" in reason
+
+
 def test_theoretical_workload_tnd_uses_segments():
     """TND/变长必须按每段 s1*s2 求和，不能用 B*S1*S2；字节按 cu 总 token 数。"""
     from harness.ops.flash_attn.package import FlashAttnPackage

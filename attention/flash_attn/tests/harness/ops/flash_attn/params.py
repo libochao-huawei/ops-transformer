@@ -49,7 +49,10 @@ def normalize_params(raw: dict, derive_block_table: bool = True) -> dict:
                     for i in range(len(c["cu_seqlens_kv"]) - 1)
                 ],
             )
-        c["B"] = 1
+        # 保留用例原始 B；缺省/为空时按 cu_seqlens_q 段数推导（与 legalize 的 B 校验口径一致）。
+        if c.get("B") is None:
+            cu_q = c.get("cu_seqlens_q") or []
+            c["B"] = max(len(cu_q) - 1, 1)
 
     layout_kv_val = c.get("layout_kv", layout_q)
     if layout_kv_val in ("PA_BBND", "PA_BNBD", "PA_NZ"):

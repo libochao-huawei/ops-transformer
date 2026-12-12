@@ -110,7 +110,9 @@ def trans_bnsd_to_layout(tensor, layout_type, **kwargs):
 
 def pa_to_bnsd(t: torch.Tensor, layout: str, params: dict) -> list[torch.Tensor]:
     """PA 格式 → 按 batch 返回 ``(N2, seqlen, D)`` 列表，只分配实际长度。"""
-    b = params.get("actual_b", params["B"])  # TND 时 B=1，用 actual_b
+    b = params.get(
+        "actual_b", params["B"]
+    )  # TND 的 B=len(cu_seqlens)-1；PA 优先 actual_b
     n2 = params.get("N2", params.get("N1", 1))
     s2 = params["S2"]
     seq_kv = params["seqused_kv"]

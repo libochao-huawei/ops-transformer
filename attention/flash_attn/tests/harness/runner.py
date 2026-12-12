@@ -41,6 +41,13 @@ UNSUPPORTED_ERROR_PATTERNS = (
     "Unsupported",
 )
 
+# metadata 是接口参数构造/校验失败，不应和“算子明确不支持该用例”混为一谈；
+# 默认按 error 暴露，避免测试工程的参数错误被 skip 掩盖。
+METADATA_ERROR_PATTERNS = (
+    "aclnnFlashAttnMetadata failed",
+    "FlashAttnMetadata failed",
+)
+
 
 class CaseUnsupported(RuntimeError):
     """算子明确拒绝用例（tiling 失败/不支持），按 SKIP 处理而不是 FAIL。"""
@@ -55,6 +62,11 @@ FATAL_ERROR_PATTERNS = (
     "The process exits for this inner error",
     "ERR00100",
 )
+
+
+def is_metadata_error(exc: BaseException) -> bool:
+    text = str(exc)
+    return any(pattern in text for pattern in METADATA_ERROR_PATTERNS)
 
 
 def is_unsupported_error(exc: BaseException) -> bool:
@@ -175,7 +187,7 @@ class Runner:
                 keep_on_device=keep_on_device,
             )
         except RuntimeError as exc:
-            if is_unsupported_error(exc):
+            if is_unsupported_error(exc) and not is_metadata_error(exc):
                 raise CaseUnsupported(str(exc)) from exc
             raise
 

@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import numbers
 from typing import Any, Dict, Optional
 
 import torch
@@ -28,6 +29,44 @@ def _one(params: Dict[str, Any], key: str, default=None):
     if isinstance(value, (list, tuple)):
         return value[0] if value else default
     return value
+
+
+def _require_int_seq(field: str, values):
+    """逐项校验整数（拒绝 bool/小数/null），返回 (ints, error)，错误带下标。"""
+    out = []
+    for idx, value in enumerate(values):
+        if isinstance(value, bool) or not isinstance(value, numbers.Integral):
+            return None, f"{field}[{idx}]={value!r} is not an integer"
+        out.append(int(value))
+    return out, None
+
+
+def _validate_tnd_side(name: str, cu, seqused, batch: int):
+    """TND 结构校验；seqused 允许小于 cu 段长（截断语义），但不得越界。"""
+    if not isinstance(cu, (list, tuple)) or len(cu) < 2:
+        return f"{name}.cu_seqlens must contain at least 2 cumulative offsets"
+    values, error = _require_int_seq(f"{name}.cu_seqlens", cu)
+    if error:
+        return error
+    if values[0] != 0:
+        return f"{name}.cu_seqlens must start with 0"
+    if any(values[i] > values[i + 1] for i in range(len(values) - 1)):
+        return f"{name}.cu_seqlens must be nondecreasing"
+    if batch != len(values) - 1:
+        return f"B must equal len({name}.cu_seqlens)-1 ({len(values) - 1}), got {batch}"
+    if seqused is None:
+        return None
+    if hasattr(seqused, "tolist"):
+        seqused = seqused.tolist()
+    if not isinstance(seqused, (list, tuple)) or len(seqused) != len(values) - 1:
+        return f"{name}.seqused length must equal len(cu_seqlens)-1"
+    used, error = _require_int_seq(f"{name}.seqused", seqused)
+    if error:
+        return error
+    for idx, length in enumerate(used):
+        if length > values[idx + 1] - values[idx]:
+            return f"{name}.seqused[{idx}]={length} exceeds cu segment length {values[idx + 1] - values[idx]}"
+    return None
 
 
 class FlashAttnPackage:
@@ -59,6 +98,18 @@ class FlashAttnPackage:
         layout_kv = str(_one(params, "layout_kv", layout_q))
         layout_out = str(_one(params, "layout_out", layout_q))
         mask = num("mask_mode", 0)
+        if layout_q == "TND":
+            reason = _validate_tnd_side(
+                "q", params.get("cu_seqlens_q"), params.get("seqused_q"), b
+            )
+            if reason:
+                return reason
+        if layout_kv == "TND":
+            reason = _validate_tnd_side(
+                "kv", params.get("cu_seqlens_kv"), params.get("seqused_kv"), b
+            )
+            if reason:
+                return reason
         scale = _one(params, "scale", None)
         if scale is not None:
             try:
