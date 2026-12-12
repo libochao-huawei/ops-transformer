@@ -19,6 +19,21 @@ namespace optiling {
 namespace flash_attn {
 namespace fa_tiling_util {
 
+inline bool EnableDnUnmergedArch92(uint32_t qkHeadDim, uint32_t vHeadDim, FAMaskMode maskMode, int32_t maxSeqQ)
+{
+    // arch92 新模板仅在 D=64 路由；其余 D 的 ND/DN 选择保持原逻辑（arch35 不受此限制）。
+    if (qkHeadDim != V_HEAD_DIM_64 || vHeadDim != V_HEAD_DIM_64) {
+        return false;
+    }
+    if (maxSeqQ == -1 || maxSeqQ < 128) {
+        return false;
+    }
+    if (maskMode != FAMaskMode::NO_MASK && maskMode != FAMaskMode::CAUSAL) {
+        return false;
+    }
+    return true;
+}
+
 inline void SetMBaseSize(uint32_t vHeadDim, FAMaskMode maskMode, uint32_t& mBaseSize)
 {
     if (vHeadDim == V_HEAD_DIM_128) {
@@ -62,7 +77,9 @@ inline void SetKernelTemplateId(uint32_t qkHeadDim, uint32_t vHeadDim, int32_t m
 inline void SetS2BaseSize(uint32_t templateId, uint32_t vHeadDim, uint32_t& s2BaseSize)
 {
     s2BaseSize = 128;
-    if (templateId == FA_Template_ND) {
+    if (templateId == FA_Template_DN_Unmerged_Arch92) {
+        s2BaseSize = (vHeadDim == V_HEAD_DIM_64) ? 384U : 256U;
+    } else if (templateId == FA_Template_ND) {
         if (vHeadDim == V_HEAD_DIM_256 || vHeadDim == V_HEAD_DIM_64) {
             s2BaseSize = 256;
         }
@@ -88,6 +105,12 @@ inline void GetConfigInfo(uint32_t qkHeadDim, uint32_t vHeadDim, int32_t maskMod
                           uint32_t& templateId, uint32_t& mBaseSize, uint32_t& s2BaseSize)
 {
     const FAMaskMode mask = static_cast<FAMaskMode>(maskMode);
+    if (EnableDnUnmergedArch92(qkHeadDim, vHeadDim, mask, maxSeqQ)) {
+        templateId = FA_Template_DN_Unmerged_Arch92;
+        mBaseSize = 128U;
+        s2BaseSize = (vHeadDim == V_HEAD_DIM_64) ? 384U : 256U;
+        return;
+    }
     SetMBaseSize(vHeadDim, mask, mBaseSize);
     SetKernelTemplateId(qkHeadDim, vHeadDim, maxSeqQ, mBaseSize, mask, templateId);
     SetS2BaseSize(templateId, vHeadDim, s2BaseSize);

@@ -21,23 +21,26 @@
 
 // A6: keep host config indices and instantiate only combinations used by this architecture.
 // config=0 is reserved; ND uses 1/2/4/5, unmerged DN uses 1/3.
-// Fields: S1/S2/D/DV/originalDV, UB mm1/mm2/vec1/mask, L1 P/Q/KV.
+// Fields: S1/S2/D/DV/originalDV, UB mm1/mm2/vec1/mask, L1 P/Q/KV, preloadN.
 static constexpr ConfigParams ConfigValue[] = {
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned128, inferDTemplateType::Aligned64,
-     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 2, 1, 2, 1, 3, 2, 4}, // config=0
+     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 2, 1, 2, 1, 3, 2, 4, 2}, // config=0
     {inferS1TemplateType::Aligned64, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned64,
-     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 2, 2, 2, 2, 3, 2, 4}, // config=1
+     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 2, 2, 2, 2, 3, 2, 4, 2}, // config=1
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned128, inferDTemplateType::Aligned128,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 1, 2, 2, 3, 2, 4}, // config=2
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 1, 2, 2, 3, 2, 4, 2}, // config=2
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned128,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 1, 1, 1, 1, 3, 2, 4}, // config=3
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 1, 1, 1, 1, 3, 2, 4, 2}, // config=3
     {inferS1TemplateType::Aligned96, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned256,
-     inferDTemplateType::Aligned256, inferDTemplateType::Aligned256, 1, 1, 1, 1, 3, 2, 2}, // config=4
+     inferDTemplateType::Aligned256, inferDTemplateType::Aligned256, 1, 1, 1, 1, 3, 2, 2, 2}, // config=4
     {inferS1TemplateType::Aligned64, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned256,
-     inferDTemplateType::Aligned256, inferDTemplateType::Aligned256, 2, 1, 2, 2, 3, 2, 2}, // config=5
+     inferDTemplateType::Aligned256, inferDTemplateType::Aligned256, 2, 1, 2, 2, 3, 2, 2, 2}, // config=5
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned128, inferDTemplateType::Aligned192,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 1, 2, 2, 3, 2,
-     4}, // config=6: ND (M=128, S2=128, D=192, DV=128)
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 1, 2, 2, 3, 2, 4,
+     2}, // config=6: ND (M=128, S2=128, D=192, DV=128)
+    // templateId=3: arch92 DN unmerged Q-block task (2 x s1=64), 仅 D=64 路由到该模板。
+    {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned384, inferDTemplateType::Aligned64,
+     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 2, 2, 2, 0, 6, 2, 4, 1}, // config=7 D64
 };
 
 #endif // FLASH_ATTN_CONFIG_DEF_ARCH92_H_

@@ -21,36 +21,36 @@
 
 // A5: S1=sOuter*2, S2=sInner; D/DV are template widths, originalDV is the actual V/output width.
 // ND and merged DN share the BMM result slots: ubMm1ResBufcnt is the shared count, ubMm2ResBufcnt=0.
-// Fields: S1/S2/D/DV/originalDV, UB mm1/mm2/vec1/mask, L1 P/Q/KV.
+// Fields: S1/S2/D/DV/originalDV, UB mm1/mm2/vec1/mask, L1 P/Q/KV, preloadN.
 static constexpr ConfigParams ConfigValue[] = {
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned128, inferDTemplateType::Aligned64,
-     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 4, 0, 2, 2, 3, 2, 4}, // config=0
+     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 4, 0, 2, 2, 3, 2, 4, 2}, // config=0
     {inferS1TemplateType::Aligned64, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned64,
-     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 4, 0, 2, 2, 3, 2, 4}, // config=1
+     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 4, 0, 2, 2, 3, 2, 4, 2}, // config=1
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned128, inferDTemplateType::Aligned128,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 4, 0, 2, 2, 3, 2, 4}, // config=2
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 4, 0, 2, 2, 3, 2, 4, 2}, // config=2
     {inferS1TemplateType::Aligned64, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned128,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 4, 0, 2, 2, 3, 2, 4}, // config=3
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 4, 0, 2, 2, 3, 2, 4, 2}, // config=3
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned128, inferDTemplateType::Aligned256,
-     inferDTemplateType::Aligned256, inferDTemplateType::Aligned256, 2, 0, 2, 2, 3, 2, 4}, // config=4
+     inferDTemplateType::Aligned256, inferDTemplateType::Aligned256, 2, 0, 2, 2, 3, 2, 4, 2}, // config=4
     {inferS1TemplateType::Aligned64, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned256,
-     inferDTemplateType::Aligned256, inferDTemplateType::Aligned256, 2, 0, 2, 2, 3, 2, 2}, // config=5
+     inferDTemplateType::Aligned256, inferDTemplateType::Aligned256, 2, 0, 2, 2, 3, 2, 2, 2}, // config=5
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned128, inferDTemplateType::Aligned192,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 0, 2, 2, 3, 2, 4}, // config=6
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 0, 2, 2, 3, 2, 4, 2}, // config=6
     {inferS1TemplateType::Aligned64, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned192,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 0, 2, 2, 3, 2, 2}, // config=7
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 0, 2, 2, 3, 2, 2, 2}, // config=7
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned128, inferDTemplateType::Aligned128,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned72, 4, 0, 2, 2, 3, 2, 4}, // config=8
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned72, 4, 0, 2, 2, 3, 2, 4, 2}, // config=8
     {inferS1TemplateType::Aligned64, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned128,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned72, 4, 0, 2, 2, 3, 2, 4}, // config=9
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned72, 4, 0, 2, 2, 3, 2, 4, 2}, // config=9
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned64,
-     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 2, 1, 2, 0, 3, 2, 4}, // config=10
+     inferDTemplateType::Aligned64, inferDTemplateType::Aligned64, 2, 1, 2, 0, 3, 2, 4, 2}, // config=10
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned128,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 0, 2, 0, 3, 2, 4}, // config=11
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 0, 2, 0, 3, 2, 4, 2}, // config=11
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned192,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 0, 2, 0, 3, 2, 4}, // config=12
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned128, 2, 0, 2, 0, 3, 2, 4, 2}, // config=12
     {inferS1TemplateType::Aligned128, inferS2TemplateType::Aligned256, inferDTemplateType::Aligned128,
-     inferDTemplateType::Aligned128, inferDTemplateType::Aligned72, 2, 0, 2, 0, 3, 2, 4}, // config=13
+     inferDTemplateType::Aligned128, inferDTemplateType::Aligned72, 2, 0, 2, 0, 3, 2, 4, 2}, // config=13
 };
 
 // Config macro definitions for D=64 (原始DV=64)

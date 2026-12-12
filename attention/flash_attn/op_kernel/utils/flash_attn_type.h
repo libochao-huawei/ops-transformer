@@ -105,7 +105,7 @@ template <typename INPUT_T, typename OUTPUT_T, bool PAGE_ATTENTION, FA_LAYOUT LA
           regbaseutil::DTemplateType ORIGINAL_DV = regbaseutil::DTemplateType::Aligned128, bool HAS_MASK = false,
           uint32_t ubMm1ResBufcnt = 0, uint32_t ubMm2ResBufcnt = 0, uint32_t ubVec1ResBufcnt = 0,
           uint32_t ubMaskBufcnt = 0, uint32_t l1PBufcnt = 0, uint32_t l1QBufcnt = 0, uint32_t l1KvBufcnt = 0,
-          bool HAS_DROP = false>
+          bool HAS_DROP = false, uint32_t preloadN = 2>
 struct FAType {
     using inputType = INPUT_T;
     using outputType = OUTPUT_T;
@@ -129,6 +129,8 @@ struct FAType {
     static constexpr uint32_t L1_P_BUFCNT = l1PBufcnt;
     static constexpr uint32_t L1_Q_BUFCNT = l1QBufcnt;
     static constexpr uint32_t L1_KV_BUFCNT = l1KvBufcnt;
+    // 任务流水预取深度：C1/V1 与其 C2/V2 执行之间的任务间隔。
+    static constexpr uint32_t PRELOAD_N = preloadN;
 };
 
 template <FA_LAYOUT LAYOUT_T, typename SEQLEN_T>

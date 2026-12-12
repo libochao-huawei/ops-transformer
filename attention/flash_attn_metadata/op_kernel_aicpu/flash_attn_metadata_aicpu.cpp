@@ -623,7 +623,7 @@ void FlashAttnMetadataCpuKernel::InitLoadBalanceParams()
         maxUsedAicCores_ = optiling::flash_attn::fa_tiling_util::GetMaxUsedAicCores(
             aicCoreNum_, baseInfo.batchSize, numHeadsKv_, gSize, maxSeqlenQ_, maxSeqlenKv_, mBaseSize_ * cvRatio,
             s2BaseSize_);
-        dnUnmergedRouted = templateId == FA_Template_DN_Unmerged;
+        dnUnmergedRouted = (templateId == FA_Template_DN_Unmerged || templateId == FA_Template_DN_Unmerged_Arch92);
         param.costFunc = nullptr;
     } else {
         // 与 host tiling 同一个入口: 模板 -> 基本块 -> 核数, 一次算出。
@@ -648,7 +648,8 @@ void FlashAttnMetadataCpuKernel::InitLoadBalanceParams()
         mBaseSize_ = kernelConfig.sOuter;
         s2BaseSize_ = kernelConfig.sInner;
         maxUsedAicCores_ = kernelConfig.usedCoreNum;
-        dnUnmergedRouted = kernelConfig.templateId == FA_Template_DN_Unmerged;
+        dnUnmergedRouted = (kernelConfig.templateId == FA_Template_DN_Unmerged ||
+                            kernelConfig.templateId == FA_Template_DN_Unmerged_Arch92);
         param.costFunc = FlashAttnMetadataCpuKernel::CostFunc;
         if (!actualSeqlenKv_.empty() || !actualSeqlenQ_.empty()) {
             param.isConsiderHbm = true;

@@ -71,9 +71,18 @@ void FlashAttnTilingImplArch92::UpdateTilingKeyConfig()
                 faInfo_->opName, "qkHeadDim(head_dim of Q/K)", std::to_string(faInfo_->qkHeadDim).c_str(),
                 "The value of qkHeadDim(head_dim of Q/K) can only be 64/128/192/256");
         }
+    } else if (tilingKeyInfo_.templateId == FA_Template_DN_Unmerged_Arch92) {
+        // arch92 DN unmerged Q-block 新模板：仅 D=64 路由到该模板，其余 D 保持原模板路由。
+        if (faInfo_->qkHeadDim == 64) {
+            tilingKeyInfo_.config = 7;
+        } else {
+            OP_LOGE_FOR_INVALID_VALUES_WITH_REASON(
+                faInfo_->opName, "qkHeadDim(head_dim of Q/K)", std::to_string(faInfo_->qkHeadDim).c_str(),
+                "The value of qkHeadDim(head_dim of Q/K) can only be 64 in the DN unmerged template");
+        }
     } else { // FA_Template_DN
         if (faInfo_->qkHeadDim == 64) {
-            tilingKeyInfo_.config = 1; // (M=64, S2=256, D=64)
+            tilingKeyInfo_.config = 1;
         } else if (faInfo_->qkHeadDim == 128) {
             tilingKeyInfo_.config = 3; // (M=128, S2=256, D=128)
         } else {

@@ -33,6 +33,7 @@ static constexpr uint32_t BUFFER_SIZE_BYTE_64K = 65536;
 
 // V/输出 head dim
 static constexpr uint32_t V_HEAD_DIM_64 = 64;
+static constexpr uint32_t V_HEAD_DIM_72 = 72;
 static constexpr uint32_t V_HEAD_DIM_128 = 128;
 static constexpr uint32_t V_HEAD_DIM_256 = 256;
 
@@ -104,6 +105,7 @@ enum class inferS2TemplateType {
     Aligned64 = 64,
     Aligned128 = 128,
     Aligned256 = 256,
+    Aligned384 = 384,
     Aligned512 = 512,
     Aligned1024 = 1024,
     NotAligned,
@@ -149,7 +151,8 @@ static constexpr inferPFALayoutTypeEnum InOutLayoutPFATypeValue[5][2] = {
 // templateId
 #define FA_Template_ND 0
 #define FA_Template_DN 1
-#define FA_Template_DN_Unmerged 2 // 不合轴 DN
+#define FA_Template_DN_Unmerged 2        // 不合轴 DN
+#define FA_Template_DN_Unmerged_Arch92 3 // arch92 不合轴 DN（Q block task）
 
 struct ConfigParams {
     inferS1TemplateType s1; // M 方向模板块大小（arch35 为 sOuter*2）
@@ -166,6 +169,8 @@ struct ConfigParams {
     uint32_t l1PBufcnt;
     uint32_t l1QBufcnt;
     uint32_t l1KvBufcnt;
+    // 任务流水预取深度：C1/V1 之后延迟多少个任务再执行其 C2/V2，决定在飞任务数与任务环容量。
+    uint32_t preloadN;
 };
 
 // PseMode

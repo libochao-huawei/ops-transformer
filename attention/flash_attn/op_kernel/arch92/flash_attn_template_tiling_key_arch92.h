@@ -64,7 +64,8 @@ ASCENDC_TPL_ARGS_DECL(FlashAttn,
                       //    0: ND模板
                       //    1: DN模板(合轴)
                       //    2: DN模板(不合轴)
-                      ASCENDC_TPL_UINT_DECL(TemplateId, ASCENDC_TPL_8_BW, ASCENDC_TPL_UI_RANGE, 1, 0, 2),
+                      //    3: arch92 DN 不合轴（Q block task）
+                      ASCENDC_TPL_UINT_DECL(TemplateId, ASCENDC_TPL_8_BW, ASCENDC_TPL_UI_RANGE, 1, 0, 3),
 
                       // Config (4-bit): dimensions, buffer counts and selections are defined per architecture.
                       ASCENDC_TPL_UINT_DECL(Config, ASCENDC_TPL_4_BW, ASCENDC_TPL_UI_RANGE, 1, 0, 15), );
@@ -85,6 +86,14 @@ ASCENDC_TPL_SEL(
                          ASCENDC_TPL_BOOL_SEL(HasAttenMask, false, true), ASCENDC_TPL_BOOL_SEL(HasDrop, false),
                          ASCENDC_TPL_UINT_SEL(TemplateId, ASCENDC_TPL_UI_LIST, 2),
                          ASCENDC_TPL_UINT_SEL(Config, ASCENDC_TPL_UI_LIST, 1, 3),
+                         ASCENDC_TPL_TILING_STRUCT_SEL(FlashAttnTilingData)),
+    // arch92 DN unmerged (Q block): 仅 D=64，config=7。
+    ASCENDC_TPL_ARGS_SEL(ASCENDC_TPL_UINT_SEL(InOutLayoutType, ASCENDC_TPL_UI_LIST, InOutLayoutType_BSND,
+                                              InOutLayoutType_BNSD, InOutLayoutType_TND, InOutLayoutType_BNSD_BSND),
+                         ASCENDC_TPL_UINT_SEL(KvLayoutType, ASCENDC_TPL_UI_LIST, 0, 1, 2, 3),
+                         ASCENDC_TPL_BOOL_SEL(HasAttenMask, false, true), ASCENDC_TPL_BOOL_SEL(HasDrop, false),
+                         ASCENDC_TPL_UINT_SEL(TemplateId, ASCENDC_TPL_UI_LIST, 3),
+                         ASCENDC_TPL_UINT_SEL(Config, ASCENDC_TPL_UI_LIST, 7),
                          ASCENDC_TPL_TILING_STRUCT_SEL(FlashAttnTilingData)));
 
 #endif // FLASH_ATTN_TEMPLATE_TILING_KEY_ARCH92_H_

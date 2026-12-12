@@ -9,25 +9,17 @@
  */
 
 /*!
- * \file flash_attn_kernel_dn.h
- * \brief FlashAttentionNoQuantGqaKernelDnUnmerged —— Dn 路径专用 kernel 模板（独立类）。
+ * \file flash_attn_kernel_dn_unmerged.h
+ * \brief FlashAttentionNoQuantGqaKernelDnUnmerged —— 不合轴 DN 的 kernel 调度框架。
  */
 
 #ifndef FLASH_ATTN_KERNEL_DN_UNMERGED_H_
 #define FLASH_ATTN_KERNEL_DN_UNMERGED_H_
 
 #include "utils/flash_attn_common_def.h"
-
-#if __NPU_ARCH__ == 3510
-#include "arch35/flash_attn_block_cube_dn_unmerged.h"
-#include "arch35/flash_attn_block_vec_dn_unmerged.h"
-#else
-#include "arch92/flash_attn_block_cube_dn_unmerged_arch92.h"
-#include "arch92/flash_attn_block_vec_dn_unmerged_arch92.h"
-#endif
+#include "utils/flash_attn_type.h"
 
 #include "../../common/op_kernel/vector_common.h"
-#include "flash_attn_block_vec_flashdecode.h"
 
 #if ASC_DEVKIT_MAJOR >= 9
 #include "kernel_basic_intf.h"
@@ -44,6 +36,18 @@ using namespace AscendC::Impl::Detail;
 
 namespace FlashAttnKernel {
 using ArchInfo::CV_RATIO;
+
+// 任务环容量：严格大于预取深度 depth 的最小 2 的幂（保证环内至少 depth+1 个槽位）。
+// 例：depth=1 -> 2，depth=2 -> 4，depth=3 -> 4，depth=4 -> 8。
+constexpr uint32_t TaskRingCapacity(uint32_t depth)
+{
+    uint32_t capacity = 1U;
+    while (capacity <= depth) {
+        capacity <<= 1U;
+    }
+    return capacity;
+}
+
 template <typename FA_T, typename CubeBlockType, typename VecFaBlockType, typename VecFdBlockType>
 class FlashAttentionNoQuantGqaKernelDnUnmerged {
 public:
@@ -57,12 +61,13 @@ public:
     static constexpr bool PAGE_ATTENTION = FA_T::pageAttention;
     static constexpr bool HAS_MASK = FA_T::hasMask;
 
-    static constexpr uint32_t PRELOAD_N = 2; // C1 C1 C1 C2
-    // task ring buffer 至少需要 PRELOAD_N+1(=3) 个slot；为了用位掩码(loop & MASK)代替取模(loop % SIZE)，
-    // 将容量向上取整到最近的2的幂(=4)。代价仅为多1个RunInfo slot，换取消除内层循环的取模scalar bound。
-    static constexpr uint32_t PRELOAD_TASK_CACHE_SIZE = 4;
+    // 预取深度由 config 提供：C1/V1 之后延迟多少个任务再执行其 C2/V2。
+    static constexpr uint32_t PRELOAD_N = FA_T::PRELOAD_N;
+    // task ring capacity 必须严格大于 PRELOAD_N（保证所有在飞任务各占一个 slot），
+    // 且为 2 的幂，以便用位掩码 (loop & MASK) 代替取模。
+    static constexpr uint32_t PRELOAD_TASK_CACHE_SIZE = TaskRingCapacity(PRELOAD_N);
     static constexpr uint32_t PRELOAD_TASK_CACHE_MASK = PRELOAD_TASK_CACHE_SIZE - 1;
-    static_assert(PRELOAD_TASK_CACHE_SIZE >= PRELOAD_N + 1, "PRELOAD_TASK_CACHE_SIZE must be at least PRELOAD_N + 1");
+    static_assert(PRELOAD_TASK_CACHE_SIZE > PRELOAD_N, "PRELOAD_TASK_CACHE_SIZE must hold every in-flight task");
     static_assert((PRELOAD_TASK_CACHE_SIZE & PRELOAD_TASK_CACHE_MASK) == 0,
                   "PRELOAD_TASK_CACHE_SIZE must be a power of two for bitmask indexing");
 

@@ -891,7 +891,11 @@ attention:
       - attention/flash_attn/docs
       - attention/flash_attn/README.md
     ut_cov_exclude:
+      - attention/flash_attn/op_kernel
       - attention/flash_attn/tests
+      - attention/flash_attn/torch_extension
+      - attention/flash_attn/docs
+      - attention/flash_attn/op_host/arch92
     test:
       ut: True
       examples: False

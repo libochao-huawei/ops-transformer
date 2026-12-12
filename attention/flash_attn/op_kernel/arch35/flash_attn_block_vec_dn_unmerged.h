@@ -63,7 +63,7 @@ public:
     static constexpr uint32_t UB_MM1_RES_BUFCNT = (uint32_t)FA_T::UB_MM1_RES_BUFCNT;
     static constexpr uint32_t UB_MM2_RES_BUFCNT = (uint32_t)FA_T::UB_MM2_RES_BUFCNT;
     static constexpr bool MM_RES_SEPARATE_BMM2 = (UB_MM2_RES_BUFCNT != 0U);
-    static constexpr uint32_t MM1_BUF_BYTES = mBaseSize / CV_RATIO * s2BaseSize * sizeof(T);
+    static constexpr uint32_t MM1_BUF_BYTES = mBaseSize / CV_RATIO * (s2BaseSize + 2U * DN_SCORE_GAP_COLS) * sizeof(T);
     static constexpr uint32_t MM2_BUF_BYTES =
         mBaseSize / CV_RATIO * ((((uint32_t)dVBaseSize + 15U) >> 4) << 4) * sizeof(T);
     static constexpr uint32_t UB_MM_RES_FLAGCNT = UB_MM1_RES_BUFCNT + UB_MM2_RES_BUFCNT;
@@ -113,7 +113,8 @@ public:
     // 组 = 8 x 544B = 4352B, 故容量 = ceil(s2BaseSize/32) * 4352B (= 4.25 x s2BaseSize)。
     // 依据: StoreAlign<DATA_BLOCK_COPY> 一条指令写 8 个 32B DataBlock, 块间距离 17 个 DataBlock(544B)
     //       恰好覆盖 (列 c 的 4 个行块 | 列 c+16 的 4 个行块); 每 fractal 一个 pad 换来均匀步长与 bank 相位错开。
-    static constexpr uint32_t UB_VEC1_RES_BUF_BYTES = ((s2BaseSize + 31U) / 32U) * 4352U;
+    // P: [half][mFrac][half+1][16]
+    static constexpr uint32_t UB_VEC1_RES_BUF_BYTES = 8U * (s2BaseSize / 2U + 1U) * 16U * sizeof(INPUT_T);
     LocalTensor<uint8_t> ubVec1ResBuffers_;
     uint32_t vec1ResUbBufId_ = 0;
 
@@ -503,14 +504,23 @@ public:
         Mutex::Lock<PIPE_MTE3>(UB_OUT_VEC1_RES_EVENT0 + vec1ResUbBufId_);
         LocalTensor<INPUT_T> mm2AL1Tensor = pL1Tensor;
 
-        // 尾块 L1 按 actS2Align 紧凑排列(与旧实现一致), k_fractal 数 = actS2Align/16
-        uint16_t vec1PFractalCountDn = static_cast<uint16_t>(runInfo.actSingleLoopS2SizeAlign >> 4);
-        uint32_t vec1PDstBaseDn = constInfo_.subBlockIdx * vec1HalfS1BaseSize * runInfo.actSingleLoopS2SizeAlign;
-        for (uint16_t mFrac = 0; mFrac < 4U; ++mFrac) {
-            DataCopy(mm2AL1Tensor[vec1PDstBaseDn + mFrac * 16U * runInfo.actSingleLoopS2SizeAlign],
-                     stage1CastTensor[mFrac * (vec1PFractalBytes / sizeof(INPUT_T))],
-                     {vec1PFractalCountDn, 16, static_cast<uint16_t>(vec1PFractalSrcGap), 0});
-        }
+        // P_UB([2][mFrac][half+1][16]) -> P L1(NZ, 标准列序)：上下半区（part0/part1）各一条指令，
+        // 每条一次搬 4 个 mFrac；part1 的 padding 在 stage 里已为 0。
+        // P L1 目的 stride 恒定为 s2BaseSize（与尾块无关），S1 方向每个 mFrac 占 16*s2BaseSize。
+        const uint32_t halfCols = s2BaseSize / 2U;
+        const uint32_t pStride = halfCols + 1U;
+        const uint32_t pDstStride = s2BaseSize;
+        const uint32_t aCols = runInfo.actSingleLoopS2SizeAlign;
+        const uint32_t actS2 = static_cast<uint32_t>(runInfo.actSingleLoopS2Size);
+        const uint32_t r0 = ((actS2 + 31U) >> 5) << 4; // 16*ceil(actS2/32)，与 cube 切点一致
+        const uint32_t r1 = (actS2 > halfCols) ? (aCols - r0) : r0;
+        uint32_t vec1PDstBaseDn = constInfo_.subBlockIdx * vec1HalfS1BaseSize * pDstStride;
+        DataCopy(mm2AL1Tensor[vec1PDstBaseDn], stage1CastTensor[0],
+                 {static_cast<uint16_t>(4U), static_cast<uint16_t>(r0), static_cast<uint16_t>(pStride - r0),
+                  static_cast<uint16_t>(pDstStride - r0)});
+        DataCopy(mm2AL1Tensor[vec1PDstBaseDn + r0 * 16U], stage1CastTensor[4U * pStride * 16U],
+                 {static_cast<uint16_t>(4U), static_cast<uint16_t>(r1), static_cast<uint16_t>(pStride - r1),
+                  static_cast<uint16_t>(pDstStride - r1)});
 
         Mutex::Unlock<PIPE_MTE3>(UB_OUT_VEC1_RES_EVENT0 + vec1ResUbBufId_);
         vec1ResUbBufId_ = (vec1ResUbBufId_ + 1U) % UB_VEC1_RES_BUFCNT;

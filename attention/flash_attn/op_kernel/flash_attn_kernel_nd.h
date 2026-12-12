@@ -18,16 +18,7 @@
 
 #include "utils/flash_attn_common_def.h"
 
-#if __NPU_ARCH__ == 3510
-#include "arch35/flash_attn_block_cube_nd.h"
-#include "arch35/flash_attn_block_vec_nd.h"
-#else
-#include "arch92/flash_attn_block_cube_nd_arch92.h"
-#include "arch92/flash_attn_block_vec_nd_arch92.h"
-#endif
-
 #include "../../common/op_kernel/vector_common.h"
-#include "flash_attn_block_vec_flashdecode.h"
 
 #if ASC_DEVKIT_MAJOR >= 9
 #include "kernel_basic_intf.h"

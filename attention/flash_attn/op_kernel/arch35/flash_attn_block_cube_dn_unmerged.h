@@ -17,10 +17,46 @@
 
 #include "../utils/flash_attn_type.h"
 #include "../../../common/op_kernel/memcopy/attn_copy_gm_to_l1.h"
+#include "../../../common/op_kernel/attn_buffer_manager.h"
 #include "../../../common/op_kernel/arch_info.h"
+#include "../utils/attn_softmax_dn_bn1s1s2_vf.h"
 
 namespace FlashAttnKernel {
 using ArchInfo::CV_RATIO;
+
+// BMM1 的一个 S2 处理段 = 一次 MMAD（可多 d chunk）+ 一条 fixpipe 搬出。
+//   s2Start  -> A(K) 行起点（LoadData mStartPosition）
+//   mmadRows -> MMAD 的 m（同时是 A 装载行数）
+//   fixRows  -> fixpipe 的 mSize；ndNum=2 时兼作 srcNdStride
+//   scoreCol -> fixpipe 写 score 的物理列
+//   ndNum    -> 2 = 单 MMAD 按行分两段写出（dstNdStride 在 ndNum=1 时不生效，调用点统一传）
+struct DnBmm1Part {
+    uint32_t s2Start;
+    uint32_t mmadRows;
+    uint32_t fixRows;
+    uint32_t scoreCol;
+    uint16_t ndNum;
+};
+
+// 把 actS2 切成 1~2 个 BMM1 段（所有 S2 分割/尾块形态判断的单一来源）：
+//   - actS2 > segRows：两段（满 tile / 近满 tile / 大尾块统一），切点 = 16*ceil(actS2/32)；
+//   - 其余：单 MMAD，S2 轴补到 2*split（32 对齐），一条 ndNum=2 fixpipe 写两段。
+// 段数只由"每段行上限 segRows"（L0C 单块 m<=128）决定；两段时第二段物理列固定 half+GAP。
+// 切点公式与 VF 的 part0 / vec 的 r0 一致（arch35/arch92 cube 各一份）。
+__aicore__ inline uint32_t BuildDnBmm1Parts(uint32_t actS2, uint32_t s2BaseSize, uint32_t segRows, uint32_t gapCols,
+                                            DnBmm1Part* parts)
+{
+    const uint32_t secondPhys = s2BaseSize / 2U + gapCols;
+    const uint32_t split = ((actS2 + 31U) >> 5) << 4; // 16 对齐，>= 16
+    if (actS2 > segRows) {                            // 两段
+        parts[0] = {0U, split, split, 0U, 1U};
+        parts[1] = {split, actS2 - split, actS2 - split, secondPhys, 1U};
+        return 2U;
+    }
+    // 单 MMAD：S2 轴补到 2*split（32 对齐），一条 ndNum=2 fixpipe 写两段
+    parts[0] = {0U, 2U * split, split, 0U, 2U};
+    return 1U;
+}
 
 template <typename FA_T>
 class FANoQuantGqaBlockCubeDnUnmerged {
@@ -69,7 +105,8 @@ public:
     static constexpr uint32_t UB_MM1_RES_BUFCNT = (uint32_t)FA_T::UB_MM1_RES_BUFCNT;
     static constexpr uint32_t UB_MM2_RES_BUFCNT = (uint32_t)FA_T::UB_MM2_RES_BUFCNT;
     static constexpr bool MM_RES_SEPARATE_BMM2 = (UB_MM2_RES_BUFCNT != 0U);
-    static constexpr uint32_t MM1_BUF_BYTES = mBaseSize / CV_RATIO * s2BaseSize * sizeof(MM_T);
+    static constexpr uint32_t MM1_BUF_BYTES =
+        mBaseSize / CV_RATIO * (s2BaseSize + 2U * DN_SCORE_GAP_COLS) * sizeof(MM_T);
     static constexpr uint32_t MM2_BUF_BYTES =
         mBaseSize / CV_RATIO * ((((uint32_t)dVBaseSize + 15U) >> 4) << 4) * sizeof(MM_T);
     static constexpr uint32_t UB_MM_RES_TOTAL_BYTES =
@@ -304,18 +341,19 @@ public:
     }
 
     __aicore__ inline void FixpipeMm1Dn(const LocalTensor<MM_T>& dstTensor, const LocalTensor<MM_T>& l0C,
-                                        uint32_t mSize, RunInfo& runInfo)
+                                        uint32_t mSize, uint32_t srcRows, uint16_t ndNum, uint16_t srcNdStride,
+                                        uint32_t dstNdStride, RunInfo& runInfo)
     {
         FixpipeParamsC310<CO2Layout::ROW_MAJOR> fixpipeParams;
         fixpipeParams.nSize = (runInfo.actMSize + 31) >> 5 << 5;
         fixpipeParams.mSize = mSize;
-        fixpipeParams.srcStride = (fixpipeParams.mSize + 15) >> 4 << 4;
+        fixpipeParams.srcStride = (srcRows + 15) >> 4 << 4;
         fixpipeParams.dstStride = fixpipeParams.nSize / 2;
         fixpipeParams.dualDstCtl = 2;
         fixpipeParams.unitFlag = 3U; // 读完本块后释放 L0C，供后续 Mmad 写入。
-        fixpipeParams.params.ndNum = 1;
-        fixpipeParams.params.srcNdStride = 0;
-        fixpipeParams.params.dstNdStride = 0;
+        fixpipeParams.params.ndNum = ndNum;
+        fixpipeParams.params.srcNdStride = srcNdStride;
+        fixpipeParams.params.dstNdStride = dstNdStride;
         Fixpipe<MM_T, MM_T, FIXPIPE_ROW_MAJOR_UB>(dstTensor, l0C, fixpipeParams);
     }
 
@@ -330,7 +368,11 @@ public:
         const uint32_t s2Size = runInfo.actSingleLoopS2Size;
         const uint32_t nSize = (static_cast<uint32_t>(runInfo.actMSize) + 31U) / 32U * 32U;
         static_assert(s2BaseSize <= mTile * L0C_BUFCNT, "Each S2 tile needs its own L0C slot across D slices");
-        const uint32_t mTiles = CeilDiv(s2Size, mTile);
+        // S2 分段（含尾块形态）由 BuildDnBmm1Parts 统一给出：每段 = 一次 MMAD + 一条 fixpipe。
+        DnBmm1Part parts[2];
+        const uint32_t partCount = BuildDnBmm1Parts(s2Size, s2BaseSize, mTile, DN_SCORE_GAP_COLS, parts);
+        // ndNum=2 时第二段的 score 列间隔（ndNum=1 时该参数不生效，统一传）
+        const uint32_t ndDstStride = (s2BaseSize / 2U + DN_SCORE_GAP_COLS) * (nSize / 2U);
 
         LoadData2DParamsV2 loadB{};
         loadB.kStartPosition = kOffset / blockKB;
@@ -355,14 +397,14 @@ public:
         mm.cmatrixSource = false;
         mm.k = kSize;
         mm.cmatrixInitVal = (kOffset == 0U);
+        mm.disableGemv = true; // 单行尾块保持矩阵模式（非 GEMV），m 直接等于实际行数
         // unitFlag 取 2 时保留 L0C 部分和，取 3 时通知 Fixpipe 读取最终结果。
         mm.unitFlag = writeResult ? 3U : 2U;
         Mutex::Lock<PIPE_M>(bMutexId);
-        for (uint32_t m = 0; m < mTiles; ++m) {
-            const uint32_t mOffset = m * mTile;
-            const uint32_t mSize = AttentionCommon::Min(mTile, s2Size - mOffset);
-            loadA.mStartPosition = mOffset / blockRows;
-            loadA.mStep = CeilDiv(mSize, blockRows);
+        for (uint32_t p = 0; p < partCount; ++p) {
+            const DnBmm1Part& part = parts[p];
+            loadA.mStartPosition = part.s2Start / blockRows;
+            loadA.mStep = CeilDiv(part.mmadRows, blockRows);
             loadA.dstStride = loadA.mStep;
             auto l0ATensor = l0ABuffers_[l0aBufId_ * L0A_BUF_BYTES].template ReinterpretCast<KV_T>();
             const uint32_t aMutexId = L0A_BUFFER_ID0 + l0aBufId_;
@@ -370,22 +412,23 @@ public:
             LoadData(l0ATensor, kL1Tensor, loadA);
             Mutex::Unlock<PIPE_MTE1>(aMutexId);
 
-            const uint32_t cSlot = (l0cBufId_ + m) % L0C_BUFCNT;
+            const uint32_t cSlot = (l0cBufId_ + p) % L0C_BUFCNT;
             auto l0CTensor = l0CBuffers_[cSlot * L0C_BUF_BYTES].template ReinterpretCast<MM_T>();
-            mm.m = (mSize == 1U) ? blockRows : mSize; // Keep a one-row tail in matrix mode on arch35.
+            mm.m = part.mmadRows;
             Mutex::Lock<PIPE_M>(aMutexId);
             Mmad(l0CTensor, l0ATensor, l0BTensor, mm);
             Mutex::Unlock<PIPE_M>(aMutexId);
             l0aBufId_ = (l0aBufId_ + 1U) % L0A_BUFCNT;
 
             if constexpr (writeResult) {
-                FixpipeMm1Dn(mm1ResUbTensor[mOffset * (nSize / 2U)], l0CTensor, mSize, runInfo);
+                FixpipeMm1Dn(mm1ResUbTensor[part.scoreCol * (nSize / 2U)], l0CTensor, part.fixRows, part.mmadRows,
+                             part.ndNum, static_cast<uint16_t>(part.fixRows), ndDstStride, runInfo);
             }
         }
         Mutex::Unlock<PIPE_M>(bMutexId);
         l0bBufId_ = (l0bBufId_ + 1U) % L0B_BUFCNT;
         if constexpr (writeResult) {
-            l0cBufId_ = (l0cBufId_ + mTiles) % L0C_BUFCNT;
+            l0cBufId_ = (l0cBufId_ + partCount) % L0C_BUFCNT;
         }
     }
 
@@ -494,7 +537,7 @@ public:
         LoadData2DParamsV2 loadP{};
         loadP.ifTranspose = true;
         loadP.kStep = CeilDiv(mBaseSize, blockKB);
-        loadP.srcStride = s2Stride;
+        loadP.srcStride = s2BaseSize / blockRows; // P L1 行距恒为 s2Base（与尾块无关），V 仍按 actS2
         loadP.dstStride = CeilDiv(mBaseSize, blockRows);
 
         MmadParams mm{};

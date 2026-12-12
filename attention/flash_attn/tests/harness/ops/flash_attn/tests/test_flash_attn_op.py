@@ -279,7 +279,7 @@ def test_policy_p_block_matches_arch35_rules():
             "win_left": -1,
         }
         params.update(over)
-        return policy.resolve_p_block(params)
+        return policy.resolve_p_block(params, arch="arch35")
 
     assert (
         policy.resolve_template(
@@ -291,7 +291,8 @@ def test_policy_p_block_matches_arch35_rules():
                 "S1": 1024,
                 "S2": 1024,
                 "mask_mode": 3,
-            }
+            },
+            arch="arch35",
         )
         == policy.TEMPLATE_DN_UNMERGED
     )
@@ -303,6 +304,58 @@ def test_policy_p_block_matches_arch35_rules():
     assert block(S1=1, S2=1024, mask_mode=3) == 256  # decode -> ND + M 调整
     assert block(S1=64, S2=1024, mask_mode=4, win_left=64) == 128  # winLeft<=128 不调整
     assert block(S1=64, S2=1024, mask_mode=4, win_left=-1) == 256
+
+
+def test_policy_p_block_matches_arch92_rules():
+    """arch92/960DT：S2 基本块由 arch92 模板和 vHeadDim 决定。"""
+    from harness.ops.flash_attn import policy
+
+    def params(**over):
+        p = {
+            "N1": 8,
+            "N2": 2,
+            "D": 128,
+            "DV": 128,
+            "S1": 145,
+            "S2": 257,
+            "mask_mode": 3,
+            "win_left": -1,
+        }
+        p.update(over)
+        return p
+
+    def block(**over):
+        return policy.resolve_p_block(params(**over), arch="arch92")
+
+    # 20261211 起新模板仅 D=64 路由：D=128/72 保持原模板口径（S2=128/256 由 ND 规则给出）。
+    assert block(S1=145, mask_mode=3) == 128  # D128 -> ND(默认块)
+    assert block(S1=145, mask_mode=0) == 128  # D128 -> ND(默认块)
+    assert block(S1=59, mask_mode=0) == 128  # D128 ND
+    assert block(S1=145, mask_mode=4) == 128  # D128 BAND -> ND
+    assert block(D=64, DV=64, S1=145, mask_mode=3) == 384  # D64 新模板
+    assert (
+        block(D=64, DV=64, S1=59, mask_mode=3) == 256
+    )  # D64 但 maxSeqQ<128 -> ND(64 档 256)
+    assert block(D=64, DV=64, S1=64, mask_mode=3) == 256  # D64 ND
+    assert block(D=72, DV=72, S1=145, mask_mode=3) == 128  # D72 不再进新模板 -> ND
+    assert block(D=72, DV=72, S1=64, mask_mode=3) == 128  # D72 ND
+    assert block(D=192, DV=128, S1=145, mask_mode=3) == 128  # D192/DV128 -> ND(128)
+    assert block(D=256, DV=256, S1=145, mask_mode=3) == 256  # D256 ND
+
+    assert (
+        policy.resolve_template(params(D=64, DV=64, S1=145, mask_mode=3), arch="arch92")
+        == policy.TEMPLATE_DN_UNMERGED
+    )
+    assert (
+        policy.resolve_template(
+            params(D=128, DV=128, S1=145, mask_mode=3), arch="arch92"
+        )
+        == policy.TEMPLATE_ND
+    )
+    assert (
+        policy.resolve_template(params(S1=59, mask_mode=0), arch="arch92")
+        == policy.TEMPLATE_ND
+    )
 
 
 def _manual_peer(q, k, v, scale, group, p_block, mask_mode=0):

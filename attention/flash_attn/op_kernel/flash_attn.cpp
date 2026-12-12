@@ -14,17 +14,30 @@
  *        参考 quant_flash_attn.cpp 单层 __global__ 风格。
  */
 
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-#include "arch92/flash_attn_template_tiling_key_arch92.h"
-#else
-#include "arch35/flash_attn_template_tiling_key.h"
-#endif
 #include "utils/flash_attn_common_def.h"
 #include "../../common/op_kernel/arch35/flash_attention_score_common_regbase_arch35.h"
-// 合轴 DN 模板仅 arch35 提供; arch92 的 DN 即不合轴模板(经 templateId=2 路由), host 不会下发 templateId=1
+
+// tiling key / block 实现 / arch 专属 kernel 头按 ARCH 版本隔离。
 #if __NPU_ARCH__ == 3510
+#include "arch35/flash_attn_template_tiling_key.h"
+#include "arch35/flash_attn_block_cube_dn.h"
+#include "arch35/flash_attn_block_vec_dn.h"
+#include "arch35/flash_attn_block_cube_dn_unmerged.h"
+#include "arch35/flash_attn_block_vec_dn_unmerged.h"
+#include "arch35/flash_attn_block_cube_nd.h"
+#include "arch35/flash_attn_block_vec_nd.h"
+// 合轴 DN 模板仅 arch35 提供; arch92 的 DN 即不合轴模板(经 templateId=2 路由), host 不会下发 templateId=1
 #include "flash_attn_kernel_dn.h"
+#elif defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+#include "arch92/flash_attn_template_tiling_key_arch92.h"
+#include "arch92/flash_attn_block_cube_dn_unmerged_arch92.h"
+#include "arch92/flash_attn_block_vec_dn_unmerged_arch92.h"
+#include "arch92/flash_attn_block_cube_dn_unmerged_arch92_new.h"
+#include "arch92/flash_attn_block_vec_dn_unmerged_arch92_new.h"
+#include "arch92/flash_attn_block_cube_nd_arch92.h"
+#include "arch92/flash_attn_block_vec_nd_arch92.h"
 #endif
+#include "flash_attn_block_vec_flashdecode.h"
 #include "flash_attn_kernel_dn_unmerged.h"
 #include "flash_attn_kernel_nd.h"
 
@@ -141,10 +154,28 @@ __global__ __aicore__ void flash_attn(__gm__ uint8_t* query, __gm__ uint8_t* key
     using FA_T = FlashAttnKernel::FAType<INPUT_T, OUT_T, pageAttention, qLayout, kvLayout, outLayout, s1TemplateType,
                                          s2TemplateType, dTemplateType, dVTemplateType, originalDVType, hasAttenMask,
                                          cfg.ubMm1ResBufcnt, cfg.ubMm2ResBufcnt, cfg.ubVec1ResBufcnt, cfg.ubMaskBufcnt,
-                                         cfg.l1PBufcnt, cfg.l1QBufcnt, cfg.l1KvBufcnt, hasDrop>;
+                                         cfg.l1PBufcnt, cfg.l1QBufcnt, cfg.l1KvBufcnt, hasDrop, cfg.preloadN>;
 
-    if constexpr (templateId == FA_Template_DN_Unmerged) {
-        // 不合轴 DN: BN1_S1 分核, 独立文件(*_dn_unmerged.h), 全部注册维度/有无 mask 实例化;
+    if constexpr (templateId == FA_Template_DN_Unmerged_Arch92) {
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
+        using CubeBlock = FlashAttnKernel::FANoQuantGqaBlockCubeDnUnmergedNew<FA_T>;
+        using VecFaBlock = FlashAttnKernel::FANoQuantGqaBlockVecDnUnmergedNew<FA_T>;
+        using VecFdBlock = FlashAttnKernel::FiaBlockVecFlashDecode<FA_T, true>;
+        using VecDummy = FlashAttnKernel::FANoQuantGqaBlockVecDummyDnUnmergedNew<FA_T>;
+        using CubeDummy = FlashAttnKernel::FANoQuantGqaBlockCubeDummyDnUnmergedNew<FA_T>;
+#ifdef __DAV_CUBE__
+        using Kernel = FlashAttnKernel::FlashAttentionNoQuantGqaKernelDnUnmerged<FA_T, CubeBlock, VecDummy, VecDummy>;
+#else
+        using Kernel =
+            FlashAttnKernel::FlashAttentionNoQuantGqaKernelDnUnmerged<FA_T, CubeDummy, VecFaBlock, VecFdBlock>;
+#endif
+        Kernel op;
+        op.Init(query, key, value, blockTable, cuSeqLensQ, cuSeqLensKv, sequsedQ, sequsedKv, sinks, attnMask, metadata,
+                attnOut, softmaxLse, user, &tilingData->baseTiling);
+        op.Process();
+#endif
+    } else if constexpr (templateId == FA_Template_DN_Unmerged) {
+        // 不合轴 DN: BN1_S1 分核, 共用 flash_attn_kernel_dn_unmerged.h 调度类, 全部注册维度/有无 mask 实例化;
         // arch35 的 GetFlashAttnTemplateId 默认开启该路由：vHeadDim<=128、maxSeqQ>=256、maskMode 为 0/3。
         // arch92 由独立的 GetConfigInfo 选择不合轴 DN，不能套用 arch35 的路由阈值。
         using CubeBlock = FlashAttnKernel::FANoQuantGqaBlockCubeDnUnmerged<FA_T>;
